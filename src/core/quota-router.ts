@@ -102,25 +102,34 @@ function dedupe(ids: string[]): string[] {
   return out;
 }
 
-/** Page text: the saved model, then flash-lite so a spent daily cap still returns quickly. */
+// Model ids (checked 2026-12, ai.google.dev/gemini-api/docs/deprecations):
+//  - gemini-3.5-flash-lite: current Flash-Lite, no shutdown date.
+//  - gemini-3.1-flash-lite: shuts down 2027-05-07 (replacement 3.5-flash-lite).
+//  - gemini-2.5-*: still served, but only to keys that used them before (2026-09
+//    changelog). A new key gets an error, so 2.5 is never first in a chain.
+export const GEMINI_LITE = 'gemini-3.5-flash-lite';
+const GEMINI_LITE_PREV = 'gemini-3.1-flash-lite';
+const GEMINI_LEGACY_LITE = 'gemini-2.5-flash-lite';
+
+/** Page text: the saved model, then the Flash-Lite models so a spent daily cap still returns quickly. */
 export function pageModelChain(model?: string): string[] {
-  const primary = model && /^gemini/i.test(model) ? model : 'gemini-3.5-flash-lite';
-  return dedupe([primary, 'gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']);
+  const primary = model && /^gemini/i.test(model) ? model : GEMINI_LITE;
+  return dedupe([primary, GEMINI_LITE, GEMINI_LITE_PREV, GEMINI_LEGACY_LITE]);
 }
 
 /**
- * Images default to gemini-2.5-flash-lite so gemini-3.5-flash's 20/day stays
- * available for page translation. 2.5-flash is only the next free-tier choice.
- * 3.5-flash is included only when the user picks it.
+ * Images start on gemini-3.1-flash-lite: its free-tier quota is separate from
+ * 3.5-flash-lite, which page translation uses, so pictures don't eat the page
+ * budget. Then 3.5-flash-lite, then 2.5-flash-lite for older keys that still
+ * have it. Before 1.5.11 the chain was 2.5 only, which fails on new keys.
  */
 export function imageModelChain(opts?: { model?: string; imageModel?: string }): string[] {
   const chosen = (opts?.imageModel || '').trim();
-  const lite = 'gemini-2.5-flash-lite';
-  const flash = 'gemini-2.5-flash';
+  const base = [GEMINI_LITE_PREV, GEMINI_LITE, GEMINI_LEGACY_LITE];
   // The options value "gemini" means "use vision", not the model id "gemini".
-  if (!chosen || chosen === 'local' || chosen === 'gemini' || chosen.toLowerCase() === 'auto') return [lite, flash];
-  if (!/^gemini-/i.test(chosen)) return [lite, flash];
-  return dedupe([chosen, lite, flash]);
+  if (!chosen || chosen === 'local' || chosen === 'gemini' || chosen.toLowerCase() === 'auto') return base;
+  if (!/^gemini-/i.test(chosen)) return base;
+  return dedupe([chosen, ...base]);
 }
 
 export function modelQuota(state: QuotaState, id: string): ModelQuota {
@@ -322,7 +331,7 @@ export function quotaStatusText(state: QuotaState, now = Date.now()): string {
     if (quota.aliasOnly || quota.exhaustedUntil <= now) continue;
     const fallback = state.switchedTo && state.switchedTo.toLowerCase() !== model.toLowerCase()
       ? state.switchedTo
-      : 'gemini-2.5-flash-lite';
+      : GEMINI_LITE;
     lines.push(`${switchedMessage(model, fallback)}${t('quotaResetJoin', { time: formatTaipeiHM(quota.exhaustedUntil) })}`);
   }
   if (!lines.length) return t('quotaNone');

@@ -8,8 +8,8 @@ import { QuotaState, emptyQuotaState, imageModelChain as routedImageChain } from
 
 export { friendlyTranslateError };
 
-export const IMAGE_PRIMARY_DEFAULT = 'gemini-2.5-flash-lite';
-export const IMAGE_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+export const IMAGE_PRIMARY_DEFAULT = 'gemini-3.1-flash-lite';
+export const IMAGE_FALLBACKS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
 export const IMAGE_MAX_EDGE = 1280;
 export const IMAGE_JPEG_QUALITY = 0.8;
 
@@ -81,8 +81,9 @@ export function buildImageBody(opts: { mime: string; data: string; model: string
         { inline_data: { mime_type: opts.mime || 'image/jpeg', data: opts.data } },
       ],
     }],
+    // No temperature: Google deprecated sampling params from Gemini 3.6 Flash /
+    // 3.5 Flash-Lite on; ignored now, an HTTP 400 on future models.
     generationConfig: {
-      temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: IMAGE_SCHEMA,
       ...( /gemini-3/i.test(opts.model)
@@ -374,12 +375,15 @@ export function buildImageTextBody(model: string, blocks: string[]): Record<stri
   return {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.2,
       maxOutputTokens: Math.min(2048, 160 * blocks.length + 64),
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
-        properties: { t: { type: 'ARRAY', items: { type: 'STRING' } } },
+        properties: {
+          t: blocks.length <= 40
+            ? { type: 'ARRAY', items: { type: 'STRING' }, minItems: blocks.length, maxItems: blocks.length }
+            : { type: 'ARRAY', items: { type: 'STRING' } },
+        },
         required: ['t'],
       },
       ...(isGemini3(model)
