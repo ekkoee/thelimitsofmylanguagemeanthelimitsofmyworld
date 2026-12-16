@@ -2,6 +2,25 @@
 
 本專案版本號遵循 [語意化版本](https://semver.org/lang/zh-TW/);格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 
+## [1.5.11] — 2026-12-17
+### 修正 Fixed
+- **免費 Google 翻譯不再把一般句子翻錯。** 送出前的「慣用語改寫」清單（約 1000 條）大多有字面意思，會把 opened the door 改成 provided opportunities、rainy day 改成 financial hardship、can't stand up 改成 dislike intensely up。整份清單移除，只保留少數人工確認過的俚語。也不再把 killing myself 改寫成 overworking。
+  The free engine no longer receives rewritten English. The ~1000-entry idiom list rewrote literal sentences; it is removed. Only a few hand-checked slang rewrites remain.
+- **術語表不再把一般英文單字鎖成英文。** llama、palm、clip、rag、whisper、copilot、moonshot、Gemini（星座）等字只在 AI 相關內容、而且首字大寫時才保留原文；人名也只在首字大寫時保留。
+  Everyday words that are also product names are kept verbatim only on AI pages and only when capitalised.
+- **快取不會再塞滿儲存空間。** 翻譯快取以前只增不減，滿 10 MB 後單字本、Gemini 金鑰都存不進去。現在超過 30 MB 會從最舊的開始清掉，並申請 `unlimitedStorage`（不會跳安裝警告）。快取 key 改成 64-bit，不會再拿到別段的譯文。
+  The cache is pruned oldest-first above 30 MB, `unlimitedStorage` is requested, and keys use a 64-bit hash.
+- **Gemini 回傳句數不對時不再錯位。** 以前多了就截斷、少了就補空白，譯文會整段錯位或出現空白框，還會被永久快取。現在用 schema 鎖定句數，不對就整批改用免費引擎；只有一句空白時只重翻那一則。額度用完改用 Google 的結果存在 Google 的快取下，不會冒充 Gemini 譯文。
+  Gemini replies with the wrong line count go to the free engine instead of being padded or truncated; fallback results are cached under the free engine's key.
+- **翻譯請求有逾時。** Gemini 25 秒、Google 15 秒、Ollama 60 秒，逾時後改用免費引擎，不會再永遠停在「翻譯中…」。
+  Requests time out (Gemini 25 s, Google 15 s) and fall back to the free engine.
+- **Gemini 模型更新。** 圖片改用 gemini-3.1-flash-lite → 3.5-flash-lite → 2.5-flash-lite；2.5 系列只開放給以前用過的金鑰，新金鑰會失敗。不再送已棄用的 `temperature`。
+  Image chain no longer starts on 2.5 models (closed to new keys); the deprecated `temperature` parameter is no longer sent.
+
+## [1.5.10] — 2026-12（已發佈，原始碼於 1.5.11 補進 repo）
+### 修正 Fixed
+- X「顯示更多」改成一個替身連結，接在最後一句譯文後面。X 推文與個人簡介的選擇器放寬。LLM 遇到 5xx／逾時／網路錯誤也會整批改用免費引擎。
+
 ## [1.5.8] — 2026-11-03
 ### 修正 Fixed
 - **Gemini 金鑰只留在這台電腦。** 不再寫進 Chrome 同步。這台電腦若已同步過金鑰，下次開啟時會搬到本機並從同步設定清掉。其他電腦需要再貼一次。金鑰只放在 HTTPS 的 `x-goog-api-key` 標頭，不放進網址。
