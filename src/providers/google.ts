@@ -1,5 +1,5 @@
 import { AlignedPair, DictEntry, Settings, WordLookup } from '../core/types';
-import { TranslationProvider } from './base';
+import { TranslationProvider, fetchWithTimeout } from './base';
 import { segment } from '../core/segmentation';
 
 // FREE translation via Google's public gtx endpoint. No API key required.
@@ -121,7 +121,7 @@ function parseT(data: any, n: number): string[] | null {
 }
 
 async function requestJson(url: string, init?: RequestInit, attempt = 0): Promise<any> {
-  const res = await fetch(url, init);
+  const res = await fetchWithTimeout(url, init, 15000);
   if ((res.status === 429 || res.status === 403) && attempt < 2) {
     await sleep(400 * (attempt + 1));
     return requestJson(url, init, attempt + 1);
@@ -137,7 +137,7 @@ async function requestJson(url: string, init?: RequestInit, attempt = 0): Promis
 // One request, on its own. A 429 or 403 waits and tries that same request again.
 // Nothing is queued behind a global gap, and nothing retries forever.
 async function gtxGet(url: string, attempt = 0): Promise<any> {
-  const res = await fetch(url, { method: 'GET' });
+  const res = await fetchWithTimeout(url, { method: 'GET' }, 15000);
   if ((res.status === 429 || res.status === 403) && attempt < 2) {
     await sleep(400 * (attempt + 1));
     return gtxGet(url, attempt + 1);

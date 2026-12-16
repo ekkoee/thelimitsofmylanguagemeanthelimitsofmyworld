@@ -21,9 +21,25 @@ export const geminiProvider: TranslationProvider = {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: buildSystemPrompt(input.targetLang, input.sourceLang, { pageTitle: input.pageTitle, mode: input.mode }) }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify({ sentences: input.sentences }) }] }],
+        // No temperature: deprecated for Gemini 3.6 Flash / 3.5 Flash-Lite and
+        // later (ignored now, HTTP 400 on future models).
+        // The schema pins the array length to the number of input sentences, so
+        // the model can't merge or split lines (a shifted array used to put every
+        // later translation under the wrong sentence). coerceTranslations still
+        // rejects a wrong length as a second guard.
         generationConfig: {
-          temperature: 0.2,
           responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              // Large minItems/maxItems are reported to 500, so pin only small batches
+              // (the batcher sends ≤10 sentences; subtitles ≤16).
+              t: input.sentences.length <= 40
+                ? { type: 'ARRAY', items: { type: 'STRING' }, minItems: input.sentences.length, maxItems: input.sentences.length }
+                : { type: 'ARRAY', items: { type: 'STRING' } },
+            },
+            required: ['t'],
+          },
           // Gemini 3 defaults to `high` thinking: full reasoning depth before the
           // first token, which is pure latency on a translation task (TTFT suffers
           // most). `minimal` is Flash-only and documented as "matches no thinking

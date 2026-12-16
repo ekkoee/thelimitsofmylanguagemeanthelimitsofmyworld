@@ -13,6 +13,15 @@ import { segment } from './segmentation';
 import { AlignedPair, Settings } from './types';
 import { TranslateInput, TranslationProvider } from '../providers/base';
 
+/**
+ * Result arrays produced by onBatchFallback (the free engine), not the LLM.
+ * The caller must not cache these under the LLM's cache key, or the page keeps
+ * the free engine's translation forever after one quota-exhausted day.
+ */
+export const FREE_FALLBACK = new WeakSet<AlignedPair[]>();
+
+const HAS_LETTER = /\p{L}/u;
+
 export interface BatchRequest {
   text: string;
   settings: Settings;
@@ -50,6 +59,13 @@ export function isQuotaError(err: unknown): boolean {
 export function isUnusableResponse(err: unknown): boolean {
   const msg = String((err as { message?: unknown })?.message ?? err);
   return /could not parse translations|empty response|no translations returned/i.test(msg);
+}
+
+// A network/server hiccup (5xx, timeout, offline, overloaded). Also finishable on
+// the free engine instead of leaving a red retry box.
+export function isTransientError(err: unknown): boolean {
+  const msg = String((err as { message?: unknown })?.message ?? err);
+  return /\b(500|502|503|504)\b/.test(msg) || /timeout|timed out|failed to fetch|networkerror|overloaded|high demand|unavailable/i.test(msg);
 }
 
 export class LlmBatcher {
@@ -130,25 +146,39 @@ export class LlmBatcher {
       await this.deps.pace();
       const translations = await this.deps.run(() =>
         first.req.provider.translate!(input, first.req.settings));
+      // A request whose sentence came back blank (but had text to translate)
+      // goes to the free engine; the rest keep the LLM result.
+      const incomplete: number[] = [];
       items.forEach((it, i) => {
         const slice = translations.slice(offsets[i], offsets[i] + it.sentences.length);
-        it.resolve(it.sentences.map((o, k) => ({ o, t: slice[k] ?? '' })));
+        const pairs = it.sentences.map((o, k) => ({ o, t: (slice[k] ?? '').trim() }));
+        if (pairs.some((p) => !p.t && HAS_LETTER.test(p.o))) incomplete.push(i);
+        else it.resolve(pairs);
       });
+      if (incomplete.length) await this.fallback(incomplete.map((i) => items[i]));
     } catch (err) {
-      if (isQuotaError(err) || isUnusableResponse(err)) {
+      if (isQuotaError(err) || isUnusableResponse(err) || isTransientError(err)) {
         // Free-tier minute quota exhausted mid-thread, or the LLM returned an
         // unusable response: don't leave the rest of the page on manual retry
         // buttons — let the host finish the batch another way (free engine).
-        try {
-          const results = await this.deps.onBatchFallback(
-            items.map((it) => it.req), items.map((it) => it.sentences));
-          items.forEach((it, i) => it.resolve(results[i] ?? []));
-        } catch (fallbackErr) {
-          for (const it of items) it.reject(fallbackErr);
-        }
+        await this.fallback(items);
         return;
       }
       for (const it of items) it.reject(err);
+    }
+  }
+
+  private async fallback(items: Item[]): Promise<void> {
+    try {
+      const results = await this.deps.onBatchFallback(
+        items.map((it) => it.req), items.map((it) => it.sentences));
+      items.forEach((it, i) => {
+        const pairs = results[i] ?? [];
+        FREE_FALLBACK.add(pairs);
+        it.resolve(pairs);
+      });
+    } catch (fallbackErr) {
+      for (const it of items) it.reject(fallbackErr);
     }
   }
 }

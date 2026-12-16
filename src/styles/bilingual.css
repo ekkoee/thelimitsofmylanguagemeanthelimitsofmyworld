@@ -707,3 +707,21 @@ video.ibt-x-hide-cue::cue {
 
 /* allow hover-to-reveal on the video subtitle when learning mode is on */
 :root[data-ibt-style="blur"] .ibt-yt-overlay { pointer-events: auto; }
+
+/* X「顯示更多」：原本夾在原文結尾，現在只留一個，接在最後一句譯文後面（content.js syncShowMore）。
+   原連結只用 CSS 隱藏、不動 DOM，點擊時由替身轉發給它，所以不會破壞 X 自己的渲染。
+   「只顯示原文」或關閉翻譯時，還原原連結、隱藏替身。 */
+.ibt-showmore {
+  display: inline;
+  margin-left: 0.35em;
+  color: #1d9bf0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ibt-showmore:hover { text-decoration: underline; }
+.ibt-showmore:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+/* 譯文還沒出來（載入中或失敗）時的暫放位置：獨立一行，等譯文出來會自動移進最後一句後面 */
+.ibt-showmore-solo { display: block; width: fit-content; margin: 0 0 8px; }
+:root:not([data-ibt-view="orig"]):not([data-ibt-enabled="false"]) .ibt-showmore-src { display: none !important; }
+:root[data-ibt-view="orig"] .ibt-showmore,
+:root[data-ibt-enabled="false"] .ibt-showmore { display: none !important; }

@@ -68,7 +68,9 @@ check('no thinkingBudget alongside thinkingLevel',
   body.generationConfig?.thinkingConfig?.thinkingBudget === undefined);
 
 // Existing fields untouched.
-check('temperature preserved', body.generationConfig?.temperature === 0.2);
+// 1.5.11: sampling params are deprecated for Gemini 3.6 Flash / 3.5 Flash-Lite on.
+check('temperature not sent', body.generationConfig?.temperature === undefined);
+check('array length pinned by schema', body.generationConfig?.responseSchema?.properties?.t?.minItems === input.sentences.length);
 check('responseMimeType preserved', body.generationConfig?.responseMimeType === 'application/json');
 
 // Translation still parses through coerceTranslations.

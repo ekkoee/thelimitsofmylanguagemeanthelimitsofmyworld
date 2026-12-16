@@ -116,6 +116,7 @@ const limits: Record<string, Bucket> = {
   'gemini-2.5-flash': { day: 1000, dayUsed: 0, rpm: 5, stamps: [] },
   'gemini-2.5-flash-lite': { day: 1000, dayUsed: 0, rpm: 15, stamps: [] },
   'gemini-3.5-flash-lite': { day: 1000, dayUsed: 0, rpm: 15, stamps: [] },
+  'gemini-3.1-flash-lite': { day: 1000, dayUsed: 0, rpm: 15, stamps: [] },
 };
 
 function modelOf(url: string): string {
@@ -137,7 +138,7 @@ const fetchImpl: typeof fetch = async (input, init) => {
   const model = modelOf(url);
   calls.push(model);
   const signal = init?.signal;
-  if (hangFlash && model === 'gemini-2.5-flash-lite') {
+  if (hangFlash && model === 'gemini-3.1-flash-lite') {
     return await new Promise<Response>((resolve, reject) => {
       const timer = setTimeout(() => resolve(ok('image')), 30_000);
       const abort = () => {
@@ -313,7 +314,9 @@ async function main(): Promise<void> {
   check('at least 9 of 10 images succeeded', imageOk >= 9);
   check('every image finished under 20s', imageSlow === 0);
   check('images did not spend the exhausted daily model', !imageCalls.includes('gemini-3.5-flash'));
-  check('auto images stay on flash-lite', imageCalls.every((m) => m === 'gemini-2.5-flash-lite'));
+  // 1.5.11: images start on 3.1-flash-lite (separate quota from page's 3.5-flash-lite;
+  // 2.5 models are closed to new keys).
+  check('auto images stay on 3.1-flash-lite', imageCalls.every((m) => m === 'gemini-3.1-flash-lite'));
 
   hangFlash = true;
   const hungState = emptyQuotaState();
@@ -331,7 +334,7 @@ async function main(): Promise<void> {
     log: () => undefined,
   });
   const hangMs = Date.now() - tHang;
-  check('a silent lite call is aborted and 2.5-flash still answers', hung.model === 'gemini-2.5-flash' && hangMs >= 300 && hangMs < 5000);
+  check('a silent 3.1-lite call is aborted and 3.5-flash-lite still answers', hung.model === 'gemini-3.5-flash-lite' && hangMs >= 300 && hangMs < 5000);
   console.log(`hang fallback ${hung.model} ${hangMs}ms`);
 
   if (failed) {
