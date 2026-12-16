@@ -27,15 +27,45 @@ export interface TranslationProvider {
  * at once). Retries with exponential backoff + jitter, honoring Retry-After when
  * the server sends one. Only 429/503 are retried — anything else returns as-is.
  */
+/**
+ * fetch() that gives up after `ms`. Before 1.5.11 the LLM and Google calls had no
+ * timeout: a hung request left its block on 「翻譯中…」 forever and held one of the
+ * four TaskQueue slots, so four hung calls stopped the whole page. The error text
+ * contains "timeout", which isTransientError() maps to the free-engine fallback.
+ * The timer covers the body too (callers read it inside the same window).
+ */
+export async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 25000): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  const outer = init.signal;
+  if (outer) {
+    if (outer.aborted) ctrl.abort();
+    else outer.addEventListener('abort', () => ctrl.abort(), { once: true });
+  }
+  try {
+    const res = await fetch(url, { ...init, signal: ctrl.signal });
+    // Test doubles may not be real Responses; nothing to buffer then.
+    if (typeof (res as Partial<Response>).arrayBuffer !== 'function') return res;
+    // Buffer the body under the same deadline, then hand back a plain Response.
+    const body = await res.arrayBuffer();
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  } catch (err) {
+    if (ctrl.signal.aborted) throw new Error(`timeout after ${Math.round(ms / 1000)}s (${new URL(url).host})`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchWithRetry(
   url: string,
   init: RequestInit,
-  opts?: { label?: string; maxRetries?: number; noRetry429?: boolean },
+  opts?: { label?: string; maxRetries?: number; noRetry429?: boolean; timeoutMs?: number },
 ): Promise<Response> {
   const maxRetries = opts?.maxRetries ?? 3;
   let last: Response | null = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const res = await fetch(url, init);
+    const res = await fetchWithTimeout(url, init, opts?.timeoutMs ?? 25000);
     // Gemini free-tier 429s take tens of seconds to clear — retrying within a
     // few seconds is pointless and only delays the batch fallback to the free
     // engine. Callers that prefer an immediate fallback set noRetry429.
@@ -118,8 +148,10 @@ export function coerceTranslations(rawText: string, n: number): string[] {
   if (Array.isArray(arr)) {
     const list = arr.map((x) => (typeof x === 'string' ? x : String(x ?? '')));
     if (list.length === n) return list;
-    if (list.length > n) return list.slice(0, n);
-    return [...list, ...Array(n - list.length).fill('')];
+    // A merged or split sentence shifts every later line onto the wrong source.
+    // Padding/truncating used to hide that and the shifted result got cached.
+    // Treat it as unusable so the batch is finished by the free engine instead.
+    throw new Error(`Could not parse translations: got ${list.length} lines for ${n} sentences`);
   }
   throw new Error('Could not parse translations from provider response');
 }

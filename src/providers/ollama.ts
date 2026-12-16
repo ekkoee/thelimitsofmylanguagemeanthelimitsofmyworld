@@ -1,5 +1,5 @@
 import { Settings } from '../core/types';
-import { TranslateInput, TranslationProvider, buildSystemPrompt, coerceTranslations } from './base';
+import { fetchWithTimeout, TranslateInput, TranslationProvider, buildSystemPrompt, coerceTranslations } from './base';
 
 // Local models via Ollama (https://ollama.com). No API key required.
 export const ollamaProvider: TranslationProvider = {
@@ -8,7 +8,7 @@ export const ollamaProvider: TranslationProvider = {
     const endpoint = (settings.ollamaEndpoint || 'http://localhost:11434').replace(/\/+$/, '');
     const model = settings.model || 'qwen2.5:7b';
 
-    const res = await fetch(`${endpoint}/api/chat`, {
+    const res = await fetchWithTimeout(`${endpoint}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -1,12 +1,13 @@
 import { GEMINI_KEY_STORAGE, loadSettings } from '../core/storage';
 import { cacheKey, getCached, pruneCache, putCached } from '../core/cache';
+import { fetchWithTimeout } from '../providers/base';
 import { paraphraseForMT } from '../core/paraphrase';
 import { TaskQueue } from '../core/queue';
 import { getProvider, TranslationProvider } from '../providers/index';
 import { segment } from '../core/segmentation';
 import { findTermMatches, lookupGlossary, TermMatch } from '../core/glossary';
 import { toTraditional } from '../core/st2t';
-import { LlmBatcher, isQuotaError, isUnusableResponse } from '../core/llm-batcher';
+import { FREE_FALLBACK, LlmBatcher, isQuotaError, isTransientError, isUnusableResponse } from '../core/llm-batcher';
 import { AlignedPair, LookupResponse, RuntimeMessage, Settings, TranslateBatchResponse, TranslateResponse, WordLookup } from '../core/types';
 import { friendlyTranslateError, redactSecrets } from '../core/errors';
 import { setUiLang, t } from '../core/i18n';
@@ -291,7 +292,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 async function fetchImageBytes(url: string): Promise<{ mime: string; data: string } | null> {
   try {
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, {}, 15000);
     if (!res.ok) {
       console.log('[IBT] image fetch failed', res.status, logHost(url));
       return null;
@@ -412,11 +413,11 @@ async function translateImageBlocks(lines: string[]): Promise<{ lines: string[];
     return { ...cached, ms: 0 };
   }
   const t0 = Date.now();
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify(buildImageTextBody(model, lines)),
-  });
+  }, 25000);
   const raw = await res.text();
   if (!res.ok) throw new Error(`Gemini ${res.status}: ${raw.slice(0, 180)}`);
   const json = JSON.parse(raw) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
@@ -509,8 +510,15 @@ async function handleTranslate(
     }));
   }
 
-  if (settings.cacheEnabled && pairs.length) {
-    await putCached(new Map([[key, JSON.stringify(pairs)]]), true);
+  // Never cache a result with a blank line for real text: it would show an empty
+  // line on every later visit. A free-engine fallback for an LLM request is cached
+  // under the free engine's own key, so the LLM gets another chance next time.
+  const complete = pairs.length > 0 && pairs.every((p) => p.t.trim() || !/\p{L}/u.test(p.o));
+  if (settings.cacheEnabled && complete) {
+    const fellBack = FREE_FALLBACK.has(pairs);
+    const freeSettings = { ...settings, provider: 'google' as const, model: '' };
+    const storeKey = fellBack ? cacheKey('google', '', cacheTarget(freeSettings), clean) : key;
+    await putCached(new Map([[storeKey, JSON.stringify(pairs)]]), true);
   }
   return pairs;
 }
@@ -772,7 +780,7 @@ function cacheTarget(settings: Settings): string {
   const tgt = usesLangCode ? settings.targetLangCode : settings.targetLang;
   // Bump the namespace when post-translation behavior / the LLM prompt changes so
   // stale cached translations are re-fetched instead of served forever.
-  const v = usesLangCode ? '#glossary-v1' : '#prompt-v2';
+  const v = usesLangCode ? '#glossary-v2' : '#prompt-v3'; // 1.5.11: idiom rewrite removed, strict LLM alignment
   return `${settings.sourceLang || 'auto'}>${tgt}${v}`;
 }
 
@@ -822,7 +830,7 @@ async function handleTranslateBatch(texts: string[]): Promise<string[]> {
       // LLM quota (429) or an unusable response: don't leave the video without subtitles.
       // Finish this batch on the free engine, cached under the free engine's own keys so its
       // lower-quality text is never served later as if it were the LLM's.
-      if (!isQuotaError(err) && !isUnusableResponse(err)) throw err;
+      if (!isQuotaError(err) && !isUnusableResponse(err) && !isTransientError(err)) throw err;
       penalizeLLM();
       console.warn('[IBT] subtitle batch fell back to the free engine:', logErr(err).slice(0, 80));
       const freeSettings = { ...settings, provider: 'google' as const, model: '' };

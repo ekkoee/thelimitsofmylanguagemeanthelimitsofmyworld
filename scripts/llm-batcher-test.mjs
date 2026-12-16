@@ -6,7 +6,12 @@ execSync(
   'npx esbuild src/core/llm-batcher.ts --bundle --platform=node --format=esm --outfile=/tmp/llm-batcher.test.mjs --log-level=error',
   { cwd: new URL('..', import.meta.url).pathname, stdio: 'inherit' },
 );
-const { LlmBatcher, isQuotaError } = await import('/tmp/llm-batcher.test.mjs');
+const { LlmBatcher, isQuotaError, FREE_FALLBACK } = await import('/tmp/llm-batcher.test.mjs');
+execSync(
+  'npx esbuild src/providers/base.ts --bundle --platform=node --format=esm --outfile=/tmp/base.test.mjs --log-level=error',
+  { cwd: new URL('..', import.meta.url).pathname, stdio: 'inherit' },
+);
+const { coerceTranslations, fetchWithTimeout } = await import('/tmp/base.test.mjs');
 
 let failures = 0;
 function check(name, cond) {
@@ -138,6 +143,61 @@ function makeProvider(log) {
   );
   const out = await batcher.submit({ text: '   ', settings: makeSettings(), provider: makeProvider(log), mode: 'prose' });
   check('empty → [] without request', Array.isArray(out) && out.length === 0 && log.length === 0);
+}
+
+// --- 1.5.11: wrong line count is unusable, never padded or truncated ---
+{
+  let threw = '';
+  try { coerceTranslations(JSON.stringify({ t: ['a', 'b'] }), 3); } catch (e) { threw = String(e.message); }
+  check('short array rejected', /could not parse translations/i.test(threw));
+  threw = '';
+  try { coerceTranslations(JSON.stringify({ t: ['a', 'b', 'c', 'd'] }), 3); } catch (e) { threw = String(e.message); }
+  check('long array rejected', /could not parse translations/i.test(threw));
+  check('exact array accepted', coerceTranslations(JSON.stringify({ t: ['a', 'b'] }), 2).join() === 'a,b');
+}
+
+// --- 1.5.11: misaligned LLM reply → whole batch via free engine, marked as fallback ---
+{
+  const batcher = new LlmBatcher(
+    { pace: async () => {}, run: (fn) => fn(),
+      onBatchFallback: async (reqs, sents) => sents.map((ss) => ss.map((o) => ({ o, t: `FREE:${o}` }))) },
+    { windowMs: 30 },
+  );
+  const provider = { id: 'gemini', translate: async (input) => coerceTranslations(JSON.stringify({ t: input.sentences.slice(1) }), input.sentences.length) };
+  const [a, b] = await Promise.all([
+    batcher.submit({ text: 'First tweet.', settings: makeSettings(), provider, mode: 'prose' }),
+    batcher.submit({ text: 'Second tweet.', settings: makeSettings(), provider, mode: 'prose' }),
+  ]);
+  check('misaligned → free engine', a[0].t === 'FREE:First tweet.' && b[0].t === 'FREE:Second tweet.');
+  check('fallback results are marked', FREE_FALLBACK.has(a) && FREE_FALLBACK.has(b));
+}
+
+// --- 1.5.11: one blank line → only that request falls back ---
+{
+  const fellBack = [];
+  const batcher = new LlmBatcher(
+    { pace: async () => {}, run: (fn) => fn(),
+      onBatchFallback: async (reqs, sents) => { fellBack.push(...reqs.map((r) => r.text)); return sents.map((ss) => ss.map((o) => ({ o, t: `FREE:${o}` }))); } },
+    { windowMs: 30 },
+  );
+  const provider = { id: 'gemini', translate: async (input) => input.sentences.map((s) => (s.startsWith('Blank') ? '' : `ZH:${s}`)) };
+  const [ok, blank] = await Promise.all([
+    batcher.submit({ text: 'Good tweet.', settings: makeSettings(), provider, mode: 'prose' }),
+    batcher.submit({ text: 'Blank tweet.', settings: makeSettings(), provider, mode: 'prose' }),
+  ]);
+  check('complete request keeps LLM result', ok[0].t === 'ZH:Good tweet.' && !FREE_FALLBACK.has(ok));
+  check('blank request re-done by free engine', blank[0].t === 'FREE:Blank tweet.' && fellBack.join() === 'Blank tweet.');
+}
+
+// --- 1.5.11: hung request times out with a fallback-able error ---
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  const t0 = Date.now();
+  let msg = '';
+  try { await fetchWithTimeout('https://generativelanguage.googleapis.com/x', {}, 200); } catch (e) { msg = String(e.message); }
+  globalThis.fetch = realFetch;
+  check('timeout fires', /timeout after/.test(msg) && Date.now() - t0 < 2000);
 }
 
 console.log(failures ? `${failures} FAILURES` : 'all batcher tests passed');
