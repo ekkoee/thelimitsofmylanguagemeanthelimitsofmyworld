@@ -1,5 +1,5 @@
 import { GEMINI_KEY_STORAGE, loadSettings } from '../core/storage';
-import { cacheKey, getCached, putCached } from '../core/cache';
+import { cacheKey, getCached, pruneCache, putCached } from '../core/cache';
 import { paraphraseForMT } from '../core/paraphrase';
 import { TaskQueue } from '../core/queue';
 import { getProvider, TranslationProvider } from '../providers/index';
@@ -144,6 +144,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 chrome.runtime.onInstalled.addListener(() => { loadSettings(); void ensureImageMenu(); });
 chrome.runtime.onStartup.addListener(() => { void ensureImageMenu(); });
+// Keep the translation cache bounded (see core/cache.ts). Cheap when under budget.
+void pruneCache().catch(() => {});
 void ensureImageMenu();
 
 async function ensureImageMenu(): Promise<void> {
