@@ -1,7 +1,6 @@
-// Regression tests for the paraphrase/idiom layer (free-engine EN->plain-EN).
+// Regression tests for the free-engine EN->plain-EN pre-edit layer.
 // Run: node scripts/paraphrase-test.mjs  (bundles src/core/paraphrase.ts)
 import { execSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
 
 execSync(
   'npx esbuild src/core/paraphrase.ts --bundle --platform=node --format=esm --outfile=/tmp/paraphrase.test.mjs --log-level=error',
@@ -9,51 +8,56 @@ execSync(
 );
 const { paraphraseForMT } = await import('/tmp/paraphrase.test.mjs');
 
-const cases = [
-  // tense agreement: base / past / third-person / progressive / irregular
-  ['He kicked the bucket yesterday.', 'He died yesterday.'],
-  ['He kicks the bucket.', 'He dies.'],
-  ['He is kicking the bucket.', 'He is dying.'],
-  ['They burn the midnight oil.', 'They work late.'],
-  ['He burned the midnight oil.', 'He worked late.'],
-  ['They are burning the midnight oil.', 'They are working late.'],
-  ['He flew off the handle.', 'He exploded in anger.'],
-  ['She sat on the fence.', 'She was undecided.'],
-  ['It fell off the back of a lorry.', 'It was stolen.'],
-  ['He hit the sack early.', 'He went to bed early.'],
-  ['He is hitting the sack.', 'He is going to bed.'],
-  ['He hit the nail on the head.', 'He was exactly right.'],
-  // curated overrides (must not emit broken English)
-  ['It costs an arm and a leg to live here.', 'It costs a lot to live here.'],
-  ['She pulled his leg about the party.', 'She teased about the party.'],
-  ['He turned a blind eye to the problem.', 'He ignored the problem.'],
-  ['He raised the white flag.', 'He surrendered.'],
-  ['He spilled the beans.', 'He revealed a secret.'],
-  ['Take it with a grain of salt.', 'Be skeptical.'],
-  ['He took it with a grain of salt.', 'He was skeptical.'],
-  ['It is raining cats and dogs.', 'It is raining heavily.'],
-  ["She is the bee's knees.", 'She is excellent.'],
-  ['He closed the door on talks.', 'He ended talks.'],
-  // interjections / fixed phrases
-  ['Break a leg!', 'Good luck!'],
-  ['Stop beating around the bush and tell me.', 'Stop avoiding the main topic and tell me.'],
-  // must NOT rewrite literal / non-idiom usage
-  ['The naval base is closed today.', 'The naval base is closed today.'],
-  ['They are on the same page now.', 'They are agreeing with each other now.'],
-  ['This is a piece of cake for you.', 'This is very easy for you.'],
-  ['Do not count your chickens before they hatch.', "Do not assume success before it's certain."],
+// Hand-written rewrites that must still fire.
+const rewrites = [
+  ["That's his business paycheck talking.", 'That just shows his business bias.'],
+  ['He said it with zero proof.', 'He said it without any evidence.'],
+  ['Go touch grass.', 'Go go outside.'],
+  ['Classic skill issue.', 'Classic lack of skill.'],
+];
+
+// Ordinary sentences with a literal reading. Every one of these was corrupted
+// by the old idiom list; they must reach the engine untouched.
+const literal = [
+  'She opened the door and walked in.',
+  "I can't stand up after the surgery.",
+  'FedEx will deliver the package tomorrow.',
+  'There was a power blackout last night.',
+  'People around the world use this app.',
+  'It was a rainy day in Taipei.',
+  'SpaceX rockets blast off from Florida.',
+  'I want to buy a lemon at the market.',
+  'Engineers build bridges across the river.',
+  'Tonight there is a full moon.',
+  'Stop at the red light.',
+  'Here is some behind the scenes footage.',
+  'The red flag was raised over the square.',
+  'We sat in the dark waiting.',
+  'Camels live in the desert.',
+  'I need to climb the ladder to fix the roof.',
+  'This is a piece of the puzzle I lost.',
+  'Turn the page to see the chart.',
+  'Hold the key while you start the engine.',
+  'We had fast food for lunch.',
+  "I keep thinking about killing myself.",
 ];
 
 let pass = 0;
-for (const [input, expected] of cases) {
+const total = rewrites.length + literal.length;
+for (const [input, expected] of rewrites) {
   const got = paraphraseForMT(input);
-  if (got === expected) {
-    pass++;
-  } else {
-    console.log('FAIL', JSON.stringify(input));
-    console.log('  got:     ', JSON.stringify(got));
-    console.log('  expected:', JSON.stringify(expected));
+  if (got === expected) pass++;
+  else {
+    console.log('FAIL rewrite', JSON.stringify(input), '\n  got:     ', JSON.stringify(got), '\n  expected:', JSON.stringify(expected));
     process.exitCode = 1;
   }
 }
-console.log(`paraphrase regression: ${pass}/${cases.length} passed`);
+for (const input of literal) {
+  const got = paraphraseForMT(input);
+  if (got === input) pass++;
+  else {
+    console.log('FAIL literal changed', JSON.stringify(input), '\n  got:', JSON.stringify(got));
+    process.exitCode = 1;
+  }
+}
+console.log(`paraphrase regression: ${pass}/${total} passed`);
