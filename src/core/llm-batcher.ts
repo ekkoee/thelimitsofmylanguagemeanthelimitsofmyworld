@@ -52,6 +52,13 @@ export function isUnusableResponse(err: unknown): boolean {
   return /could not parse translations|empty response|no translations returned/i.test(msg);
 }
 
+// A network/server hiccup (5xx, timeout, offline, overloaded). Also finishable on
+// the free engine instead of leaving a red retry box.
+export function isTransientError(err: unknown): boolean {
+  const msg = String((err as { message?: unknown })?.message ?? err);
+  return /\b(500|502|503|504)\b/.test(msg) || /timeout|timed out|failed to fetch|networkerror|overloaded|high demand|unavailable/i.test(msg);
+}
+
 export class LlmBatcher {
   private items: Item[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -135,7 +142,7 @@ export class LlmBatcher {
         it.resolve(it.sentences.map((o, k) => ({ o, t: slice[k] ?? '' })));
       });
     } catch (err) {
-      if (isQuotaError(err) || isUnusableResponse(err)) {
+      if (isQuotaError(err) || isUnusableResponse(err) || isTransientError(err)) {
         // Free-tier minute quota exhausted mid-thread, or the LLM returned an
         // unusable response: don't leave the rest of the page on manual retry
         // buttons — let the host finish the batch another way (free engine).

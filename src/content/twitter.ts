@@ -3,6 +3,7 @@ import { SELECTORS, insideXVideo, queryFirst } from './selectors';
 import { isProcessed, markProcessed } from '../utils/dom';
 import { hasTranslatableText, isAlreadyTargetLang } from '../core/segmentation';
 import { Settings } from '../core/types';
+import { el } from '../utils/dom';
 
 // X / Twitter. A tweet's text lives in one [data-testid="tweetText"], but the
 // line breaks inside it can be <br> elements (often nested) OR '\n' inside text
@@ -64,6 +65,7 @@ function clearTweetBlocks(tt: HTMLElement): void {
   }
   tt.classList.remove('ibt-orig-src');
   tt.querySelectorAll('.ibt-orig-src').forEach((e) => e.classList.remove('ibt-orig-src'));
+  dropShowMore(tt);
 }
 
 // We split X's own text nodes at line breaks so a translation can sit under each line. X is a React
@@ -100,6 +102,93 @@ function ensureSplitWatcher(): void {
   splitWatcher.observe(document.body, { characterData: true, subtree: true });
 }
 
+// X「顯示更多」：原本夾在原文結尾。只留一個替身，接在最後一句譯文後面；原連結只用
+// CSS 隱藏、不動 DOM，點擊時由替身轉發給它，所以不會破壞 X 自己的渲染。
+const SHOW_MORE_LABELS = 'show more|show more posts?|顯示更多|显示更多|もっと見る|もっと表示|더 ?보기|mostrar m[aá]s|mostrar mais|afficher plus|voir plus|mehr anzeigen|mostra altro|показать ещ[её]|daha fazla g[oö]ster|عرض المزيد|meer tonen|poka[zż] wi[eę]cej|tampilkan lebih banyak|hi[eể]n th[iị] th[eê]m|แสดงเพิ่มเติม';
+const SHOW_MORE_ONLY_RE = new RegExp('^(?:…|\\.{3})?\\s*(?:' + SHOW_MORE_LABELS + ')\\s*$', 'i');
+const SHOW_MORE_TAIL_RE = new RegExp('\\s*(?:…|\\.{3})?\\s*(?:' + SHOW_MORE_LABELS + ')\\s*$', 'i');
+
+interface ShowMore { proxy: HTMLElement }
+type ShowMoreHost = HTMLElement & { __ibtShowMore?: ShowMore };
+type ProxyEl = HTMLElement & { __ibtOwner?: HTMLElement };
+
+function findShowMore(tt: HTMLElement): HTMLElement | null {
+  for (const n of tt.querySelectorAll<HTMLElement>('*')) {
+    if (n.closest('.ibt-block')) continue;
+    if (SHOW_MORE_ONLY_RE.test((n.textContent || '').trim())) return n;
+  }
+  return null;
+}
+
+function dropShowMore(tt: HTMLElement): void {
+  const sm = (tt as ShowMoreHost).__ibtShowMore;
+  if (sm) sm.proxy.remove();
+  (tt as ShowMoreHost).__ibtShowMore = undefined;
+  tt.querySelectorAll('.ibt-showmore-src').forEach((e) => e.classList.remove('ibt-showmore-src'));
+}
+
+function makeShowMoreProxy(tt: HTMLElement, src: HTMLElement): HTMLElement {
+  const label = (src.textContent || '').trim().replace(/^(?:…|\.{3})\s*/, '');
+  const proxy = el('a', 'ibt-showmore', label) as ProxyEl;
+  proxy.setAttribute('role', 'link');
+  proxy.tabIndex = 0;
+  proxy.__ibtOwner = tt;
+  try { proxy.style.color = getComputedStyle(src).color; } catch { /* ignore */ }
+  const go = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const hit = findShowMore(tt);
+    if (!hit) return;
+    const clickable = 'a, button, [role="button"], [role="link"]';
+    const target = (hit.matches(clickable) ? hit : hit.querySelector<HTMLElement>(clickable) || hit);
+    target.click();
+  };
+  proxy.addEventListener('click', go);
+  proxy.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+  return proxy;
+}
+
+function placeShowMore(tt: HTMLElement, proxy: HTMLElement): void {
+  let last: Element | null = null;
+  for (let sib = tt.nextElementSibling; sib && sib.classList.contains('ibt-block'); sib = sib.nextElementSibling) last = sib;
+  const inner = tt.querySelectorAll('.ibt-block');
+  const block = last || inner[inner.length - 1] || null;
+  const trans = block ? block.querySelectorAll('.ibt-trans') : [];
+  const target = trans.length ? trans[trans.length - 1] : null;
+  if (target) {
+    if (proxy.parentNode !== target || target.lastElementChild !== proxy) {
+      proxy.classList.remove('ibt-showmore-solo');
+      target.appendChild(proxy);
+    }
+    return;
+  }
+  const ref = last || tt;
+  if (proxy.parentNode !== ref.parentNode || ref.nextElementSibling !== proxy) {
+    proxy.classList.add('ibt-showmore-solo');
+    ref.parentNode?.insertBefore(proxy, ref.nextSibling);
+  }
+}
+
+function syncShowMore(tt: HTMLElement): void {
+  const src = findShowMore(tt);
+  let sm = (tt as ShowMoreHost).__ibtShowMore;
+  if (!src) {
+    if (sm) dropShowMore(tt);
+    return;
+  }
+  if (!sm) {
+    const translated = tt.getAttribute(SPLIT) && (tt.nextElementSibling?.classList.contains('ibt-block') || tt.querySelector('.ibt-block'));
+    if (!translated) return;
+    document.querySelectorAll<ProxyEl>('.ibt-showmore').forEach((p) => {
+      if (!p.__ibtOwner?.isConnected) p.remove();
+    });
+    sm = { proxy: makeShowMoreProxy(tt, src) };
+    (tt as ShowMoreHost).__ibtShowMore = sm;
+  }
+  if (!src.classList.contains('ibt-showmore-src')) src.classList.add('ibt-showmore-src');
+  placeShowMore(tt, sm.proxy);
+}
+
 // Split a tweet into PARAGRAPHS (not single lines), so each block keeps its
 // context when sent to translate. A single break (one <br> or one '\n') is a
 // SOFT wrap → same paragraph; a blank line (<br><br>, '\n\n', or a mix of
@@ -125,6 +214,7 @@ function splitParagraphs(tt: HTMLElement, targetLang: string): Line[] {
     acceptNode(n) {
       if (n.nodeType === 1) {
         if (isIbt(n)) return NodeFilter.FILTER_REJECT;            // skip our own nodes
+        if (n !== tt && SHOW_MORE_ONLY_RE.test((n.textContent || '').trim())) return NodeFilter.FILTER_REJECT;
         // X's own translation, or a previous Chinese block, is already readable.
         if (n !== tt) {
           const own = ((n as HTMLElement).innerText || '').replace(/\s+/g, ' ').trim();
@@ -237,6 +327,7 @@ export function scanTwitter(s: Settings): void {
   for (const node of queryFirst(SELECTORS.x.text)) {
     const tt = node as HTMLElement;
     if (insideXVideo(tt)) continue;
+    if (tt.closest('a, button, [role="group"], [contenteditable="true"], .ibt-block')) continue;
     healSplits(tt);
     // A Chinese tweet is left COMPLETELY alone — judged as a whole tweet, not per
     // paragraph, so its FTX.com / kyc / @mentions are never "translated", and its
@@ -246,23 +337,30 @@ export function scanTwitter(s: Settings): void {
     // expanded via "Show more", X re-renders it with more text → signature
     // changes → we drop the stale blocks and re-translate the now-full tweet.
     const sig = String(origText(tt).length);
-    if (tt.getAttribute(SPLIT) === sig) continue;
+    if (tt.getAttribute(SPLIT) === sig) {
+      syncShowMore(tt);
+      continue;
+    }
     clearTweetBlocks(tt);
     (tt as JobbedElement).__ibtJobs = [];
     tt.setAttribute(SPLIT, sig);
     try {
       const lines = splitParagraphs(tt, s.targetLangCode);
       if (lines.length <= 1) {
-        const text = tt.innerText?.trim() ?? '';
+        const text = (lines.length === 1 ? lines[0].text : tt.innerText?.trim() ?? '').replace(SHOW_MORE_TAIL_RE, '').trim();
         if (text && hasTranslatableText(text) && !isAlreadyTargetLang(text, s.targetLangCode)) deferX(tt, s, () => renderTranslationAfter(tt, text));
       } else {
         for (const ln of lines) {
-          if (!hasTranslatableText(ln.text) || isAlreadyTargetLang(ln.text, s.targetLangCode)) continue; // nothing to translate / already Chinese → skip
-          deferX(tt, s, () => renderTranslationAfter(ln.anchor, ln.text));
+          const lt = ln.text.replace(SHOW_MORE_TAIL_RE, '').trim();
+          if (!lt || !hasTranslatableText(lt) || isAlreadyTargetLang(lt, s.targetLangCode)) continue; // nothing to translate / already Chinese → skip
+          deferX(tt, s, () => renderTranslationAfter(ln.anchor, lt));
         }
       }
-    } catch {
-      // never let a DOM quirk break the page; leave this tweet untranslated
+      syncShowMore(tt);
+    } catch (err) {
+      // never let a DOM quirk break the page; leave this tweet untranslated and retry next scan
+      console.warn('[IBT] X scan failed', err);
+      tt.removeAttribute(SPLIT);
     }
   }
 
@@ -287,6 +385,7 @@ export function scanTwitter(s: Settings): void {
   for (const node of queryFirst(SELECTORS.x.bio)) {
     const b = node as HTMLElement;
     if (insideXVideo(b) || isProcessed(b)) continue;
+    if (b.closest('article, a, button, [role="group"], [contenteditable="true"], .ibt-block')) continue;
     const text = b.innerText?.trim() ?? '';
     if (!text || isAlreadyTargetLang(text, s.targetLangCode)) continue; // skip empty / already-Chinese
     markProcessed(b);

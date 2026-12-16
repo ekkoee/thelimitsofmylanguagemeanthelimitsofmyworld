@@ -5,8 +5,8 @@
 export const SELECTORS = {
   x: {
     // tweet body, replies, quoted tweets all share this testid
-    text: ['[data-testid="tweetText"]'],
-    bio: ['[data-testid="UserDescription"]'],
+    text: ['[data-testid="tweetText"]', 'article div[dir="auto"]'],
+    bio: ['[data-testid="UserDescription"]', 'main div[class~="@container"] > div[dir="auto"]'],
     // X Articles (long-form). ReadView wraps title + body; RichTextView/the
     // Draft.js content are the body. Order: broadest (incl. title) first.
     article: [

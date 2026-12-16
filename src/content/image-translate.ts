@@ -117,7 +117,7 @@ async function runOne(img: ImgHit, srcUrl: string): Promise<void> {
   if (shouldSkipImageTarget({
     width: rect.width,
     height: rect.height,
-    inTweetText: !!el.closest('[data-testid="tweetText"], [data-testid="UserDescription"]'),
+    inTweetText: !!el.closest('[data-testid="tweetText"], [data-testid="UserDescription"], article div[dir="auto"]'),
     inTweetPhoto: !!el.closest('[data-testid="tweetPhoto"]'),
   })) {
     console.log('[IBT] image skipped, not a content picture');
