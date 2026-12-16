@@ -38,6 +38,12 @@ export interface GlossaryEntry {
    * bad span covers more than the term, e.g. "few-shot prompting" → 幾次提示).
    */
   bad?: Array<string | [string, string]>;
+  /**
+   * 'cap'   → only when written with a capital first letter (Llama, Nick, RAG).
+   *           For names and products that are also everyday words.
+   * 'lower' → only when written all lowercase (perplexity the metric, not the company).
+   */
+  casing?: 'cap' | 'lower';
 }
 
 // ---------------------------------------------------------------------------
@@ -50,35 +56,16 @@ const ALWAYS: GlossaryEntry[] = [
   { en: 'o1(?:-mini|-preview)?', zh: null },
   { en: 'o3(?:-mini)?', zh: null },
   { en: 'chatgpt', zh: null },
-  { en: 'claude(?: (?:sonnet|opus|haiku))?(?: [\\d.]+)?', zh: null },
-  { en: 'gemini(?: [\\d.]+(?: (?:flash|pro|ultra))?)?', zh: null },
-  { en: 'llama(?: [\\d.]+)?', zh: null },
-  { en: 'mistral(?: [a-z]+)?', zh: null },
   { en: 'mixtral', zh: null },
   { en: 'qwen\\d?(?:-[\\d.a-z]+)?', zh: null },
   { en: 'deepseek(?:-v\\d+)?', zh: null },
-  { en: 'grok(?:-[\\d.]+)?', zh: null },
   { en: 'gemma(?: \\d+)?', zh: null },
-  { en: 'phi(?:-\\d+)?', zh: null },
-  { en: 'falcon', zh: null },
-  { en: 'palm(?:-2)?', zh: null },
-  { en: 'bert', zh: null },
-  { en: 't5', zh: null },
-  { en: 'whisper', zh: null },
   { en: 'dall-e', zh: null },
-  { en: 'sora', zh: null },
-  { en: 'veo', zh: null },
-  { en: 'imagen', zh: null },
   { en: 'stable diffusion', zh: null },
-  { en: 'flux(?:\\.\\d+)?', zh: null },
   { en: 'sdxl', zh: null },
   { en: 'midjourney', zh: null },
-  { en: 'copilot', zh: null },
   { en: 'hermes agents?', zh: null }, // Hermes Agent (Nous Research) — keep verbatim
-  { en: 'kimi', zh: null },
-  { en: 'moonshot', zh: null },
   { en: 'codestral', zh: null },
-  { en: 'clip', zh: null },
   // generic versioned model/artifact IDs: letters + separator + digits, e.g.
   // DeepSeek-V3, gpt-4o-mini, Qwen3-32B, llama-3.1-8b — keep verbatim
   { en: '(?=[a-z0-9._-]*\\d)[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+', zh: null },
@@ -90,9 +77,6 @@ const ALWAYS: GlossaryEntry[] = [
   { en: 'asi', zh: null },
   { en: 'nlp', zh: null },
   { en: 'rlhf', zh: null },
-  { en: 'rag', zh: null },
-  { en: 'moe', zh: null },
-  { en: 'gan', zh: null },
   { en: 'vae', zh: null },
   { en: 'mcp', zh: null },
   { en: 'api', zh: null },
@@ -108,83 +92,83 @@ const ALWAYS: GlossaryEntry[] = [
   // MT transliterates them (matt → 馬特), which reads terribly in casual /
   // social translation. Only unambiguous names are listed: excluded are ones
   // that double as common nouns (bill, mark, chase, frank, jack, will, bob...).
-  { en: 'matt', zh: null },
-  { en: 'john', zh: null },
-  { en: 'david', zh: null },
-  { en: 'mike', zh: null },
-  { en: 'chris', zh: null },
-  { en: 'sarah', zh: null },
-  { en: 'emma', zh: null },
-  { en: 'lisa', zh: null },
-  { en: 'tom', zh: null },
-  { en: 'steve', zh: null },
-  { en: 'brian', zh: null },
-  { en: 'kevin', zh: null },
-  { en: 'andrew', zh: null },
-  { en: 'josh', zh: null },
-  { en: 'jennifer', zh: null },
-  { en: 'jessica', zh: null },
-  { en: 'emily', zh: null },
-  { en: 'ashley', zh: null },
-  { en: 'anna', zh: null },
-  { en: 'kate', zh: null },
-  { en: 'laura', zh: null },
-  { en: 'nick', zh: null },
-  { en: 'tony', zh: null },
-  { en: 'ryan', zh: null },
-  { en: 'jake', zh: null },
-  { en: 'luke', zh: null },
-  { en: 'sam', zh: null },
-  { en: 'alex', zh: null },
-  { en: 'ben', zh: null },
-  { en: 'dan', zh: null },
-  { en: 'tim', zh: null },
-  { en: 'jim', zh: null },
-  { en: 'joe', zh: null },
-  { en: 'paul', zh: null },
-  { en: 'peter', zh: null },
-  { en: 'james', zh: null },
-  { en: 'robert', zh: null },
-  { en: 'michael', zh: null },
-  { en: 'jonathan', zh: null },
-  { en: 'stephen', zh: null },
-  { en: 'greg', zh: null },
-  { en: 'larry', zh: null },
-  { en: 'dennis', zh: null },
-  { en: 'aaron', zh: null },
-  { en: 'nathan', zh: null },
-  { en: 'jason', zh: null },
-  { en: 'kyle', zh: null },
-  { en: 'sean', zh: null },
-  { en: 'patrick', zh: null },
-  { en: 'ethan', zh: null },
-  { en: 'liam', zh: null },
-  { en: 'noah', zh: null },
-  { en: 'olivia', zh: null },
-  { en: 'sophia', zh: null },
-  { en: 'mia', zh: null },
-  { en: 'ava', zh: null },
-  { en: 'zoe', zh: null },
-  { en: 'amy', zh: null },
-  { en: 'julia', zh: null },
-  { en: 'rachel', zh: null },
-  { en: 'hannah', zh: null },
-  { en: 'rebecca', zh: null },
-  { en: 'daniel', zh: null },
-  { en: 'justin', zh: null },
-  { en: 'eric', zh: null },
-  { en: 'scott', zh: null },
-  { en: 'jeff', zh: null },
-  { en: 'adam', zh: null },
-  { en: 'leo', zh: null },
+  { en: 'matt', zh: null, casing: 'cap' },
+  { en: 'john', zh: null, casing: 'cap' },
+  { en: 'david', zh: null, casing: 'cap' },
+  { en: 'mike', zh: null, casing: 'cap' },
+  { en: 'chris', zh: null, casing: 'cap' },
+  { en: 'sarah', zh: null, casing: 'cap' },
+  { en: 'emma', zh: null, casing: 'cap' },
+  { en: 'lisa', zh: null, casing: 'cap' },
+  { en: 'tom', zh: null, casing: 'cap' },
+  { en: 'steve', zh: null, casing: 'cap' },
+  { en: 'brian', zh: null, casing: 'cap' },
+  { en: 'kevin', zh: null, casing: 'cap' },
+  { en: 'andrew', zh: null, casing: 'cap' },
+  { en: 'josh', zh: null, casing: 'cap' },
+  { en: 'jennifer', zh: null, casing: 'cap' },
+  { en: 'jessica', zh: null, casing: 'cap' },
+  { en: 'emily', zh: null, casing: 'cap' },
+  { en: 'ashley', zh: null, casing: 'cap' },
+  { en: 'anna', zh: null, casing: 'cap' },
+  { en: 'kate', zh: null, casing: 'cap' },
+  { en: 'laura', zh: null, casing: 'cap' },
+  { en: 'nick', zh: null, casing: 'cap' },
+  { en: 'tony', zh: null, casing: 'cap' },
+  { en: 'ryan', zh: null, casing: 'cap' },
+  { en: 'jake', zh: null, casing: 'cap' },
+  { en: 'luke', zh: null, casing: 'cap' },
+  { en: 'sam', zh: null, casing: 'cap' },
+  { en: 'alex', zh: null, casing: 'cap' },
+  { en: 'ben', zh: null, casing: 'cap' },
+  { en: 'dan', zh: null, casing: 'cap' },
+  { en: 'tim', zh: null, casing: 'cap' },
+  { en: 'jim', zh: null, casing: 'cap' },
+  { en: 'joe', zh: null, casing: 'cap' },
+  { en: 'paul', zh: null, casing: 'cap' },
+  { en: 'peter', zh: null, casing: 'cap' },
+  { en: 'james', zh: null, casing: 'cap' },
+  { en: 'robert', zh: null, casing: 'cap' },
+  { en: 'michael', zh: null, casing: 'cap' },
+  { en: 'jonathan', zh: null, casing: 'cap' },
+  { en: 'stephen', zh: null, casing: 'cap' },
+  { en: 'greg', zh: null, casing: 'cap' },
+  { en: 'larry', zh: null, casing: 'cap' },
+  { en: 'dennis', zh: null, casing: 'cap' },
+  { en: 'aaron', zh: null, casing: 'cap' },
+  { en: 'nathan', zh: null, casing: 'cap' },
+  { en: 'jason', zh: null, casing: 'cap' },
+  { en: 'kyle', zh: null, casing: 'cap' },
+  { en: 'sean', zh: null, casing: 'cap' },
+  { en: 'patrick', zh: null, casing: 'cap' },
+  { en: 'ethan', zh: null, casing: 'cap' },
+  { en: 'liam', zh: null, casing: 'cap' },
+  { en: 'noah', zh: null, casing: 'cap' },
+  { en: 'olivia', zh: null, casing: 'cap' },
+  { en: 'sophia', zh: null, casing: 'cap' },
+  { en: 'mia', zh: null, casing: 'cap' },
+  { en: 'ava', zh: null, casing: 'cap' },
+  { en: 'zoe', zh: null, casing: 'cap' },
+  { en: 'amy', zh: null, casing: 'cap' },
+  { en: 'julia', zh: null, casing: 'cap' },
+  { en: 'rachel', zh: null, casing: 'cap' },
+  { en: 'hannah', zh: null, casing: 'cap' },
+  { en: 'rebecca', zh: null, casing: 'cap' },
+  { en: 'daniel', zh: null, casing: 'cap' },
+  { en: 'justin', zh: null, casing: 'cap' },
+  { en: 'eric', zh: null, casing: 'cap' },
+  { en: 'scott', zh: null, casing: 'cap' },
+  { en: 'jeff', zh: null, casing: 'cap' },
+  { en: 'adam', zh: null, casing: 'cap' },
+  { en: 'leo', zh: null, casing: 'cap' },
 
   // -- well-known tech personalities (keep verbatim, normalized case) --
   // chamath transliterates inconsistently (查馬斯 in-sentence vs 查馬特 alone),
   // so L1 alone can't catch it — L2 covers the observed variants.
-  { en: 'chamath', zh: 'Chamath', bad: ['查馬斯', '查馬特'] },
-  { en: 'elon', zh: 'Elon' },
-  { en: 'vitalik', zh: 'Vitalik' },
-  { en: 'balaji', zh: 'Balaji' },
+  { en: 'chamath', zh: 'Chamath', bad: ['查馬斯', '查馬特'], casing: 'cap' },
+  { en: 'elon', zh: 'Elon', casing: 'cap' },
+  { en: 'vitalik', zh: 'Vitalik', casing: 'cap' },
+  { en: 'balaji', zh: 'Balaji', casing: 'cap' },
 
   // -- social handles & crypto/popular slang --
   // @muse: a handle is a proper noun — never transliterate to 繆斯.
@@ -221,8 +205,6 @@ const ALWAYS: GlossaryEntry[] = [
   { en: 'hugging ?face', zh: 'Hugging Face' },
   { en: 'mistral ai', zh: 'Mistral AI' },
   { en: 'xai', zh: 'xAI' },
-  { en: 'cohere', zh: null },
-  { en: 'perplexity', zh: null },
   { en: 'databricks', zh: null },
   { en: 'nvidia', zh: null },
   { en: 'tsmc', zh: null },
@@ -298,6 +280,33 @@ const ALWAYS: GlossaryEntry[] = [
 // Tier 2: AI-context only — common words with a precise AI meaning
 // ---------------------------------------------------------------------------
 const AI_ONLY: GlossaryEntry[] = [
+  // -- products / companies that are also everyday English words (llama the animal,
+  //    a video clip, the palm of your hand, a dirty rag…): AI pages only, and only
+  //    when capitalised. Moved out of ALWAYS in 1.5.11. --
+  { en: 'claude(?: (?:sonnet|opus|haiku))?(?: [\\d.]+)?', zh: null, casing: 'cap' },
+  { en: 'gemini(?: [\\d.]+(?: (?:flash|pro|ultra))?)?', zh: null, casing: 'cap' },
+  { en: 'llama(?: [\\d.]+)?', zh: null, casing: 'cap' },
+  { en: 'mistral(?: [a-z]+)?', zh: null, casing: 'cap' },
+  { en: 'grok(?:-[\\d.]+)?', zh: null, casing: 'cap' },
+  { en: 'phi(?:-\\d+)?', zh: null, casing: 'cap' },
+  { en: 'falcon', zh: null, casing: 'cap' },
+  { en: 'palm(?:-2)?', zh: null, casing: 'cap' },
+  { en: 'bert', zh: null, casing: 'cap' },
+  { en: 't5', zh: null, casing: 'cap' },
+  { en: 'whisper', zh: null, casing: 'cap' },
+  { en: 'sora', zh: null, casing: 'cap' },
+  { en: 'veo', zh: null, casing: 'cap' },
+  { en: 'imagen', zh: null, casing: 'cap' },
+  { en: 'flux(?:\\.\\d+)?', zh: null, casing: 'cap' },
+  { en: 'copilot', zh: null, casing: 'cap' },
+  { en: 'kimi', zh: null, casing: 'cap' },
+  { en: 'moonshot', zh: null, casing: 'cap' },
+  { en: 'clip', zh: null, casing: 'cap' },
+  { en: 'rag', zh: null, casing: 'cap' },
+  { en: 'moe', zh: null, casing: 'cap' },
+  { en: 'gan', zh: null, casing: 'cap' },
+  { en: 'cohere', zh: null, casing: 'cap' },
+  { en: 'perplexity', zh: null, casing: 'cap' },
   // Nous Research models (keep verbatim; "fable" is a common word outside AI)
   { en: 'astra', zh: null, bad: ['阿斯特拉'] },
   { en: 'fable', zh: null, bad: ['寓言', '預言'] },
@@ -364,7 +373,7 @@ const AI_ONLY: GlossaryEntry[] = [
   { en: 'beam search', zh: '波束搜尋' },
   { en: 'greedy decoding', zh: '貪婪解碼' },
   { en: 'sampling', zh: '取樣' },
-  { en: 'perplexity', zh: '困惑度' },
+  { en: 'perplexity', zh: '困惑度', casing: 'lower' },
   { en: 'logits', zh: null },
   { en: 'softmax', zh: null },
   { en: 'dropout', zh: null },
@@ -416,13 +425,21 @@ const AI_ONLY: GlossaryEntry[] = [
 // WEAK signals (common words like "model") need at least two distinct ones —
 // so "The model walked down the runway" doesn't get AI treatment.
 const AI_STRONG_RE =
-  /\b(ai|agi|llm|gpt|chatgpt|claude|gemini|llama|mistral|qwen|deepseek|grok|neural|transformers?|diffusion|embeddings?|rag|chatbots?|fine-tun\w*|quantiz\w*|vllm|pagedattention|nous|machine learning|deep learning|generative ai|artificial intelligence|language models?)\b/i;
+  /\b(ai|agi|llms?|gpt|chatgpt|qwen|deepseek|neural|transformers?|diffusion|embeddings?|chatbots?|fine-tun\w*|quantiz\w*|vllm|pagedattention|machine learning|deep learning|generative ai|artificial intelligence|language models?)\b/i;
+// Product names that are also everyday words (Gemini the star sign, a llama, a rag)
+// only count as a weak signal, and only when capitalised: two of them, or one plus
+// another weak word, make a text "about AI".
+const AI_NAME_RE = /\b(Claude|Gemini|Llama|Mistral|Grok|RAG|Nous|Anthropic|OpenAI)\b/g;
 const AI_WEAK_RE = /\b(models?|tokens?|prompts?|agents?|weights?|training|reasoning|inference|checkpoints?)\b/gi;
 
 function hasAiContext(text: string, hint: string): boolean {
   if (AI_STRONG_RE.test(hint) || AI_STRONG_RE.test(text)) return true;
   const seen = new Set<string>();
   for (const hay of [text, hint]) {
+    for (const m of hay.matchAll(AI_NAME_RE)) {
+      seen.add(m[1].toLowerCase());
+      if (seen.size >= 2) return true;
+    }
     for (const m of hay.matchAll(AI_WEAK_RE)) {
       seen.add(m[1].toLowerCase());
       if (seen.size >= 2) return true;
@@ -437,6 +454,13 @@ const SKIP_RE = /(\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+|[\w.+-]+@[\w-]+(?:\.
 interface Matcher {
   re: RegExp;
   entries: GlossaryEntry[];
+  anchored: RegExp[];
+}
+
+function casingOk(entry: GlossaryEntry, matched: string): boolean {
+  if (entry.casing === 'cap') return /^[A-Z0-9@]/.test(matched);
+  if (entry.casing === 'lower') return matched === matched.toLowerCase();
+  return true;
 }
 
 function buildMatcher(entries: GlossaryEntry[]): Matcher {
@@ -445,7 +469,7 @@ function buildMatcher(entries: GlossaryEntry[]): Matcher {
   // (?<!\w)/(?!\w) instead of \b so patterns that start/end with non-word
   // chars (e.g. @muse) still match; \b would fail at string start for those.
   const src = sorted.map((e, i) => `(?<g${i}>(?<!\\w)(?:${e.en})(?!\\w))`).join('|');
-  return { re: new RegExp(src, 'gi'), entries: sorted };
+  return { re: new RegExp(src, 'gi'), entries: sorted, anchored: sorted.map((e) => new RegExp(`^(?:${e.en})$`, 'i')) };
 }
 
 const ALWAYS_MATCHER = buildMatcher(ALWAYS);
@@ -478,10 +502,17 @@ export function findTermMatches(text: string, contextHint = ''): TermMatch[] {
       const matched = args[0] as string;
       for (const name of Object.keys(groups)) {
         if (groups[name] !== undefined) {
-          const key = matched.toLowerCase();
+          let entry: GlossaryEntry | undefined = matcher.entries[Number(name.slice(1))];
+          if (!casingOk(entry, matched)) {
+            // e.g. "perplexity" (metric, lowercase) vs "Perplexity" (company): try
+            // the other entries that spell the same text.
+            entry = matcher.entries.find((e, k) => matcher.anchored[k].test(matched) && casingOk(e, matched));
+          }
+          if (!entry) break;
+          // Same spelling can map to two entries (perplexity metric vs Perplexity the company).
+          const key = `${matched.toLowerCase()}|${entry.zh ?? ''}|${entry.casing ?? ''}`;
           if (!seen.has(key)) {
             seen.add(key);
-            const entry = matcher.entries[Number(name.slice(1))];
             out.push({ en: matched, zh: entry.zh === null ? matched : entry.zh, bad: entry.bad ?? [] });
           }
           break;
@@ -498,14 +529,18 @@ export function findTermMatches(text: string, contextHint = ''): TermMatch[] {
 const ANCHORED = [...ALWAYS, ...AI_ONLY].map((e) => ({
   re: new RegExp(`^(?:${e.en})$`, 'i'),
   zh: e.zh,
+  entry: e,
 }));
 
 /** Whole-selection glossary hit → translation (or the original text for keep-verbatim terms). Null = no hit. */
 export function lookupGlossary(term: string): string | null {
   const t = term.trim();
   if (!t || /[\u4e00-\u9fff]/.test(t)) return null;
-  for (const { re, zh } of ANCHORED) {
-    if (re.test(t)) return zh === null ? t : zh;
+  for (const { re, zh, entry } of ANCHORED) {
+    // Everyday words that are also product names (clip, palm, llama) get a real
+    // dictionary answer; only the capitalised product name is kept verbatim.
+    if (entry.casing === 'cap' && AI_ONLY.includes(entry)) continue;
+    if (re.test(t) && casingOk(entry, t)) return zh === null ? t : zh;
   }
   return null;
 }
